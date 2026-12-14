@@ -1,5 +1,8 @@
 const Visit = require('../model/visit');
 
+const MAX_PAGE_SIZE = 100;
+
+/** Full graph — single visit / mutations. */
 const basePopulation = [
   {
     path: 'vehicle',
@@ -19,10 +22,35 @@ const basePopulation = [
     select: 'name lastname company',
     populate: {
       path: 'company',
-      select: 'name', // ajustá los campos que quieras traer de la empresa
+      select: 'name',
     },
   },
 ];
+
+/** Lighter graph for list endpoints. */
+const listPopulation = [
+  {
+    path: 'vehicle',
+    select: 'plate brand model vehicleType',
+    populate: { path: 'vehicleType', select: 'name' },
+  },
+  { path: 'driver', select: 'name cuit personTypes' },
+  { path: 'person', select: 'name cuit personTypes' },
+  {
+    path: 'weighings.material',
+    select: 'name',
+  },
+  {
+    path: 'user',
+    select: 'name lastname',
+  },
+];
+
+function clampPageSize(limit) {
+  const n = Number.parseInt(limit, 10);
+  if (Number.isNaN(n) || n < 1) return 10;
+  return Math.min(n, MAX_PAGE_SIZE);
+}
 
 async function createVisit({
   vehicleId,
@@ -30,6 +58,7 @@ async function createVisit({
   personId,
   operationType,
   details,
+  companyId,
 }) {
   // Auto-increment: find the highest visitNumber and add 1.
   const last = await Visit.findOne({}, { visitNumber: 1 })
@@ -47,6 +76,7 @@ async function createVisit({
     weighings: [],
     details,
     visitNumber,
+    ...(companyId ? { company: companyId } : {}),
   });
 
   return await Visit.findById(visit._id).populate(basePopulation);
@@ -249,8 +279,9 @@ async function closeVisit(visitId, details, userId, companyId) {
   // 🧑 Asociar usuario que cerró la visita
   visit.user = userId;
 
-  // 🏢 Si querés guardar la empresa también en la visita, podrías hacer esto:
-  // visit.company = companyId;
+  if (companyId) {
+    visit.company = companyId;
+  }
 
   if (details) {
     visit.details = details;
@@ -261,13 +292,31 @@ async function closeVisit(visitId, details, userId, companyId) {
   return await Visit.findById(visitId).populate(basePopulation);
 }
 
-async function getOpenVisits() {
-  return await Visit.find({ isClosed: false }).populate(basePopulation);
+function companyFilter(companyId) {
+  if (!companyId) return {};
+  // Include legacy visits without company so existing data still shows.
+  return {
+    $or: [{ company: companyId }, { company: { $exists: false } }, { company: null }],
+  };
 }
 
-async function getAllVisits({ page = 1, limit = 10, startDate, endDate }) {
-  const skip = (page - 1) * limit;
-  const query = { isClosed: true };
+async function getOpenVisits(companyId) {
+  return await Visit.find({
+    isClosed: false,
+    ...companyFilter(companyId),
+  }).populate(listPopulation);
+}
+
+async function getAllVisits({
+  page = 1,
+  limit = 10,
+  startDate,
+  endDate,
+  companyId,
+}) {
+  const pageSize = clampPageSize(limit);
+  const skip = (page - 1) * pageSize;
+  const query = { isClosed: true, ...companyFilter(companyId) };
 
   if (startDate || endDate) {
     query.entryDate = {};
@@ -281,11 +330,77 @@ async function getAllVisits({ page = 1, limit = 10, startDate, endDate }) {
   }
 
   const [visits, total] = await Promise.all([
-    Visit.find(query).populate(basePopulation).skip(skip).limit(limit),
+    Visit.find(query).populate(listPopulation).skip(skip).limit(pageSize),
     Visit.countDocuments(query),
   ]);
 
-  return { visits, total };
+  return { visits, total, page: Number(page), pageSize };
+}
+
+async function getStockSummary({ startDate, endDate, companyId }) {
+  const match = { isClosed: true, ...companyFilter(companyId) };
+
+  if (startDate || endDate) {
+    match.entryDate = {};
+    if (startDate) match.entryDate.$gte = new Date(startDate);
+    if (endDate) {
+      match.entryDate.$lt = new Date(
+        new Date(endDate).getTime() + 24 * 60 * 60 * 1000,
+      );
+    }
+  }
+
+  const rows = await Visit.aggregate([
+    { $match: match },
+    { $unwind: '$weighings' },
+    {
+      $lookup: {
+        from: 'materials',
+        localField: 'weighings.material',
+        foreignField: '_id',
+        as: 'materialDoc',
+      },
+    },
+    { $unwind: { path: '$materialDoc', preserveNullAndEmptyArrays: true } },
+    {
+      $group: {
+        _id: {
+          materialName: {
+            $ifNull: ['$materialDoc.name', 'Sin material'],
+          },
+        },
+        entradas: {
+          $sum: {
+            $cond: [
+              { $eq: ['$operationType', 'IN'] },
+              { $ifNull: ['$weighings.netWeight', 0] },
+              0,
+            ],
+          },
+        },
+        salidas: {
+          $sum: {
+            $cond: [
+              { $eq: ['$operationType', 'OUT'] },
+              { $ifNull: ['$weighings.netWeight', 0] },
+              0,
+            ],
+          },
+        },
+      },
+    },
+    {
+      $project: {
+        _id: 0,
+        materialName: '$_id.materialName',
+        entradas: 1,
+        salidas: 1,
+      },
+    },
+    { $sort: { materialName: 1 } },
+  ]);
+
+  return { entries: rows };
 }
 
 async function getVisitById(visitId) {
@@ -364,6 +479,7 @@ module.exports = {
   closeVisit,
   getOpenVisits,
   getAllVisits,
+  getStockSummary,
   getVisitById,
   deleteVisit,
   deleteWeighing,

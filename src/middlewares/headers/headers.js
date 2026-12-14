@@ -1,8 +1,35 @@
 const fp = require('fastify-plugin');
 
+const USER_CACHE_TTL_MS = 60_000;
+/** @type {Map<string, { user: object, expiresAt: number }>} */
+const userByUidCache = new Map();
+
+async function findUserCached(User, uid) {
+  const cached = userByUidCache.get(uid);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.user;
+  }
+
+  const user = await User.findOne({ uid }).lean();
+  if (user) {
+    userByUidCache.set(uid, {
+      user,
+      expiresAt: Date.now() + USER_CACHE_TTL_MS,
+    });
+  } else {
+    userByUidCache.delete(uid);
+  }
+  return user;
+}
+
+function invalidateUserCache(uid) {
+  if (uid) userByUidCache.delete(uid);
+}
+
 async function verifyAuthPlugin(fastify, opts) {
   fastify.decorateRequest('user', null);
   fastify.decorateRequest('companyId', null);
+  fastify.decorate('invalidateAuthUserCache', invalidateUserCache);
 
   fastify.addHook('onRequest', async (request, reply) => {
     try {
@@ -42,9 +69,8 @@ async function verifyAuthPlugin(fastify, opts) {
         return;
       }
 
-      // Validamos usuario en base de datos
       const User = require('../../features/auth/model/user');
-      const user = await User.findOne({ uid: decoded.uid });
+      const user = await findUserCached(User, decoded.uid);
 
       if (!user) {
         return reply
@@ -52,7 +78,6 @@ async function verifyAuthPlugin(fastify, opts) {
           .send({ error: 'Usuario no registrado en el sistema' });
       }
 
-      // Validar que el usuario pertenece al company enviado
       if (user.company && user.company.toString() !== companyId) {
         return reply.code(403).send({
           error: 'El usuario no pertenece a la compañía especificada',
@@ -66,3 +91,4 @@ async function verifyAuthPlugin(fastify, opts) {
 }
 
 module.exports = fp(verifyAuthPlugin);
+module.exports.invalidateUserCache = invalidateUserCache;

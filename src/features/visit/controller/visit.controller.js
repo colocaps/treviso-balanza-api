@@ -31,6 +31,7 @@ async function visitController(fastify, options) {
           personId,
           operationType,
           details,
+          companyId: request.companyId,
         });
         return reply.code(201).send(visit);
       } catch (err) {
@@ -90,32 +91,13 @@ async function visitController(fastify, options) {
     handler: async (request, reply) => {
       try {
         const { visitId } = request.params;
+        const details = request.body?.details ?? {};
 
-        let details = request.body?.details ?? {};
-
-        // 🔐 Obtener el usuario desde el token
-        const authHeader = request.headers.authorization;
-        const idToken = authHeader.split(' ')[1];
-
-        const decoded = await fastify.firebaseAdmin
-          .auth()
-          .verifyIdToken(idToken);
-        console.log('UID del token:', decoded.uid);
-
-        const user = await userService.getUserByUid(decoded.uid);
-        console.log('Usuario encontrado:', user);
-
+        // Auth middleware already verified the token; resolve Mongo user once.
+        const user = await userService.getUserByUid(request.user.uid);
         if (!user) {
           const error = new Error('Usuario no encontrado');
           error.statusCode = 404;
-          throw error;
-        }
-
-        // 🏢 Obtener la compañía desde el header
-        const companyId = request.headers['x-company-id'];
-        if (!companyId) {
-          const error = new Error('Falta el header x-company-id');
-          error.statusCode = 400;
           throw error;
         }
 
@@ -123,7 +105,7 @@ async function visitController(fastify, options) {
           visitId,
           details,
           user._id,
-          companyId, // Nuevo parámetro
+          request.companyId,
         );
 
         return reply.code(200).send(closedVisit);
@@ -143,12 +125,32 @@ async function visitController(fastify, options) {
         const { page = 1, pageSize = 10, startDate, endDate } = request.query;
 
         const result = await visitService.getAllVisits({
-          page: parseInt(page),
-          limit: parseInt(pageSize),
+          page: parseInt(page, 10),
+          limit: parseInt(pageSize, 10),
           startDate,
           endDate,
+          companyId: request.companyId,
         });
 
+        return reply.code(200).send(result);
+      } catch (err) {
+        request.log.error(err);
+        throw err;
+      }
+    },
+  });
+
+  fastify.route({
+    url: '/stock-summary',
+    method: 'GET',
+    handler: async (request, reply) => {
+      try {
+        const { startDate, endDate } = request.query;
+        const result = await visitService.getStockSummary({
+          startDate,
+          endDate,
+          companyId: request.companyId,
+        });
         return reply.code(200).send(result);
       } catch (err) {
         request.log.error(err);
@@ -163,7 +165,7 @@ async function visitController(fastify, options) {
     schema: getOpenVisitsSchema,
     handler: async (request, reply) => {
       try {
-        const visits = await visitService.getOpenVisits();
+        const visits = await visitService.getOpenVisits(request.companyId);
         return reply.code(200).send(visits);
       } catch (err) {
         request.log.error(err);

@@ -325,7 +325,11 @@ const getVisitByIdSchema = {
   params: {
     type: 'object',
     properties: {
-      visitId: { type: 'string', description: 'ID de la visita' },
+      visitId: {
+        type: 'string',
+        pattern: '^[a-fA-F0-9]{24}$',
+        description: 'ID de la visita (ObjectId)',
+      },
     },
     required: ['visitId'],
   },
