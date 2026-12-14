@@ -11,38 +11,28 @@ const registerSchemma = {
         type: 'string',
         description: 'Token JWT Bearer de Firebase',
       },
+      'x-company-id': {
+        type: 'string',
+        description: 'el id de la compañia',
+      },
     },
-    required: ['Authorization'],
+    required: ['Authorization', 'x-company-id'],
   },
   body: {
     type: 'object',
     properties: {
       name: { type: 'string', minLength: 1 },
       lastname: { type: 'string', minLength: 1 },
-      dni: { type: 'string', minLength: 6 },
+      dni: { type: 'string', minLength: 8 },
       email: { type: 'string', minLength: 6 },
       profile: { type: 'string' },
+      company: { type: 'string' },
     },
     required: ['name', 'lastname', 'dni', 'email'],
   },
-  response: {
-    201: {
-      type: 'object',
-      properties: {
-        user: {
-          type: 'object',
-          properties: {
-            uid: { type: 'string' },
-            email: { type: 'string' },
-            name: { type: 'string' },
-            lastname: { type: 'string' },
-            dni: { type: 'string' },
-            profile: { type: 'string' },
-          },
-        },
-      },
-    },
-  },
+  // Sin response schema: Fastify serializa según el schema y "user: { type: 'object' }" sin properties
+  // devuelve {} y vacía el objeto. Dejamos que la respuesta se envíe tal cual.
+  response: {},
 };
 
 const getUserSchemma = {
@@ -55,8 +45,12 @@ const getUserSchemma = {
         type: 'string',
         description: 'Token JWT Bearer de Firebase',
       },
+      'x-company-id': {
+        type: 'string',
+        description: 'el id de la compañia',
+      },
     },
-    required: ['Authorization'],
+    required: ['Authorization', 'x-company-id'],
   },
   response: {
     200: {
@@ -65,11 +59,13 @@ const getUserSchemma = {
         user: {
           type: 'object',
           properties: {
+            _id: { type: 'string' },
             uid: { type: 'string' },
             email: { type: 'string' },
             name: { type: 'string' },
             lastname: { type: 'string' },
             dni: { type: 'string' },
+
             profile: {
               type: 'object',
               properties: {
@@ -81,6 +77,17 @@ const getUserSchemma = {
                 },
               },
               required: ['_id', 'name', 'permissions'],
+            },
+            company: {
+              type: 'object',
+              properties: {
+                _id: { type: 'string' },
+                name: { type: 'string' },
+                cuit: { type: 'string' },
+                socialReason: { type: 'string' },
+                logo: { type: 'string' },
+                isActive: { type: 'boolean' },
+              },
             },
           },
         },
@@ -99,8 +106,12 @@ const getUsersSchemma = {
         type: 'string',
         description: 'Token JWT Bearer de Firebase',
       },
+      'x-company-id': {
+        type: 'string',
+        description: 'el id de la compañia',
+      },
     },
-    required: ['Authorization'],
+    required: ['Authorization', 'x-company-id'],
   },
   response: {
     200: {
@@ -109,6 +120,7 @@ const getUsersSchemma = {
       items: {
         type: 'object',
         properties: {
+          _id: { type: 'string' },
           uid: { type: 'string', example: 'abc123' },
           email: { type: 'string', example: 'usuario@example.com' },
           name: { type: 'string', example: 'Juan' },
@@ -123,6 +135,17 @@ const getUsersSchemma = {
                 type: 'array',
                 items: { type: 'string' },
               },
+            },
+          },
+          company: {
+            type: 'object',
+            properties: {
+              _id: { type: 'string' },
+              name: { type: 'string' },
+              cuit: { type: 'string' },
+              socialReason: { type: 'string' },
+              logo: { type: 'string' },
+              isActive: { type: 'boolean' },
             },
           },
         },
@@ -159,28 +182,34 @@ const updateUserSchema = {
         type: 'string',
         description: 'Token JWT Bearer de Firebase',
       },
+      'x-company-id': {
+        type: 'string',
+        description: 'el id de la compañia',
+      },
     },
-    required: ['Authorization'],
+    required: ['Authorization', 'x-company-id'],
   },
   body: {
     type: 'object',
     properties: {
       name: { type: 'string' },
       lastname: { type: 'string' },
+      email: { type: 'string' },
       dni: { type: 'string' },
-      profile: {
+      profile: { type: 'string' },
+      company: {
         type: 'object',
         properties: {
           _id: { type: 'string' },
           name: { type: 'string' },
-          permissions: {
-            type: 'array',
-            items: { type: 'string' },
-          },
+          cuit: { type: 'string' },
+          socialReason: { type: 'string' },
+          logo: { type: 'string' },
+          isActive: { type: 'boolean' },
         },
-        required: ['_id', 'name', 'permissions'],
       },
     },
+    additionalProperties: false,
   },
   response: {
     200: {
@@ -189,6 +218,7 @@ const updateUserSchema = {
         user: {
           type: 'object',
           properties: {
+            _id: { type: 'string' },
             uid: { type: 'string' },
             email: { type: 'string' },
             name: { type: 'string' },
@@ -203,6 +233,17 @@ const updateUserSchema = {
                   type: 'array',
                   items: { type: 'string' },
                 },
+              },
+            },
+            company: {
+              type: 'object',
+              properties: {
+                _id: { type: 'string' },
+                name: { type: 'string' },
+                cuit: { type: 'string' },
+                socialReason: { type: 'string' },
+                logo: { type: 'string' },
+                isActive: { type: 'boolean' },
               },
             },
           },
