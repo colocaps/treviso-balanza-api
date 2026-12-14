@@ -261,6 +261,10 @@ async function closeVisit(visitId, details, userId, companyId) {
     throw new Error('La visita ya está cerrada');
   }
 
+  if (!visit.weighings?.length) {
+    throw new Error('No se puede cerrar la visita: no hay pesajes cargados');
+  }
+
   const allWeighingsClosed = visit.weighings.every((w) => w.isClosed);
   if (!allWeighingsClosed) {
     throw new Error('No se puede cerrar la visita: hay pesajes sin finalizar');
